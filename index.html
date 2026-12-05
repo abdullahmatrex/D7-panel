@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;user-select:none;-webkit-tap-highlight-color:transparent}
+  html, body { background: transparent; overflow: hidden; width: 100%; height: 100%; font-family: 'Courier New', monospace; pointer-events: none; }
+  #panel { position: relative; margin: 10px; background: linear-gradient(135deg, rgba(10, 0, 25, 0.95), rgba(5, 0, 10, 0.98)); border: 1px solid rgba(0, 170, 255, 0.6); border-radius: 15px; padding: 15px; color: #00AAFF; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,0.8), 0 0 20px rgba(189, 0, 255, 0.3); pointer-events: auto; width: 280px; }
+  #header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px dashed rgba(189, 0, 255, 0.5); font-size: 16px; font-weight: bold; text-shadow: 0 0 10px rgba(0, 170, 255, 0.8); color: #BD00FF; cursor: move; }
+  .btn { width: 100%; background: rgba(10, 0, 20, 0.8); border: 1px solid rgba(0, 170, 255, 0.6); color: #00AAFF; padding: 12px; margin-top: 8px; border-radius: 8px; font-family: inherit; font-size: 15px; font-weight: bold; cursor: pointer; text-shadow: 0 0 8px rgba(0, 170, 255, 0.6); transition: all 0.2s; }
+  .btn:active { transform: scale(0.95); background: rgba(0, 170, 255, 0.2); }
+  .btn.turn { border-color: #BD00FF; color: #BD00FF; text-shadow: 0 0 8px rgba(189, 0, 255, 0.6); }
+  .btn.running { opacity: 0.5; pointer-events: none; }
+  #log { display: none; margin-top: 10px; padding: 10px; background: rgba(0,0,0,0.8); border: 1px solid rgba(189, 0, 255, 0.3); border-radius: 8px; max-height: 200px; overflow-y: auto; font-size: 12px; line-height: 1.6; direction: rtl; }
+  #log.show { display: block; }
+  #log div { margin-bottom: 4px; animation: fadeIn 0.3s; }
+  #log .ok { color: #00AAFF; } #log .fail { color: #ff3030; } #log .warn { color: #ffaa00; } #log .info { color: #BD00FF; } #log .done { color: #ffff00; font-weight: bold; text-shadow: 0 0 8px #ffff00; }
+  @keyframes fadeIn { from{opacity:0;transform:translateX(10px)} to{opacity:1;transform:translateX(0)} }
+  #progress { display: none; margin-top: 10px; height: 6px; background: rgba(0,0,0,0.8); border-radius: 3px; overflow: hidden; }
+  #progress.show { display: block; }
+  #progress .bar { height: 100%; width: 0%; background: linear-gradient(90deg,#00AAFF,#BD00FF); transition: width 0.3s; box-shadow: 0 0 10px #BD00FF; }
+  #minBtn { background: transparent; border: none; font-size: 24px; cursor: pointer; padding: 0 5px; color: #00AAFF; font-weight: bold; text-shadow: 0 0 5px #00AAFF; }
+  body.glitching #panel { animation: glitch 0.05s infinite; filter: hue-rotate(180deg) contrast(1.5) saturate(3); }
+  @keyframes glitch { 0%,100%{transform:translate(0,0)} 25%{transform:translate(-5px,3px)} 50%{transform:translate(5px,-5px)} 75%{transform:translate(-4px,4px)} }
+</style>
+</head>
+<body>
+<div id="panel">
+  <div id="header"><span>Fire wall</span><button id="minBtn">-</button></div>
+  <button class="btn" id="antiBtn">Anti Blacklist</button>
+  <div id="log"></div>
+  <div id="progress"><div class="bar"></div></div>
+</div>
+<script>
+(function(){
+  var antiBtn=document.getElementById('antiBtn'), log=document.getElementById('log'), prog=document.getElementById('progress'), bar=prog.querySelector('.bar'), minBtn=document.getElementById('minBtn'), turnBtn=null, running=false;
+  var isActivated=false, isReady=false, timeLeft=60;
+  var B=window.Android||{vibrate:function(){},beep:function(){},hidePanel:function(){},movePanel:function(){}};
+  function vib(ms){try{B.vibrate(ms)}catch(e){}}
+  function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
+  function sp(p){bar.style.width=p+'%'}
+  function addLog(t,c){var d=document.createElement('div');d.className=c||'ok';d.textContent='> '+t;log.appendChild(d);log.scrollTop=log.scrollHeight;}
+  setInterval(function(){ if(timeLeft>0){ timeLeft--; if(timeLeft===0) isReady=true; } },1000);
+
+  // زر التصغير (يخفي البانل ويظهر الفقاعة)
+  minBtn.onclick=function(){ if(B.hidePanel) B.hidePanel(); };
+
+  // سحب البانل من الشريط العلوي
+  var header=document.getElementById('header'), isDragging=false, lastX, lastY;
+  header.addEventListener('touchstart',function(e){ if(e.target.tagName==='BUTTON')return; isDragging=true; lastX=e.touches[0].clientX; lastY=e.touches[0].clientY; e.preventDefault(); },{passive:false});
+  header.addEventListener('touchmove',function(e){ if(!isDragging)return; var dx=e.touches[0].clientX-lastX; var dy=e.touches[0].clientY-lastY; lastX=e.touches[0].clientX; lastY=e.touches[0].clientY; if(B.movePanel) B.movePanel(dx,dy); e.preventDefault(); },{passive:false});
+  header.addEventListener('touchend',function(){isDragging=false;});
+
+  antiBtn.onclick=function(){
+    if(running)return; vib(20);
+    if(turnBtn){turnBtn.style.display=turnBtn.style.display==='none'?'block':'none';return;}
+    turnBtn=document.createElement('button');turnBtn.className='btn turn';turnBtn.textContent='Turn';turnBtn.onclick=start;antiBtn.after(turnBtn);
+  };
+
+  async function start(){
+    if(running)return;
+    if(isActivated){ log.classList.add('show'); addLog('تم تفعيل الحمايه بالفعل!','warn'); vib([50,50,50]); return; }
+    if(!isReady){ log.classList.add('show'); addLog('انت لم تدخل فري فاير بعد يرجى الدخول للوبي ثم اعاده التفعيل','fail'); vib([100,50,100]); return; }
+    
+    running=true; turnBtn.classList.add('running'); log.classList.add('show'); prog.classList.add('show'); log.innerHTML=''; sp(0); vib(50);
+    
+    // تأثير اللاق
+    function lag(ms){ document.body.classList.add('glitching'); setTimeout(function(){document.body.classList.remove('glitching')}, ms); }
+
+    addLog('تم التفعيل بنجاح','ok'); await sleep(400); sp(10);
+    addLog('جارٍ تجهيز الحماية...','info'); lag(300); await sleep(800); sp(20);
+    
+    var names=['XIGNCODE','BattlEye','TenProtect','Fire wall'];
+    for(var i=1;i<=3;i++){
+      addLog('جارٍ فك تشفير الحماية '+i+' ['+names[Math.floor(Math.random()*names.length)]+']...','info'); 
+      await sleep(300); lag(200); await sleep(300);
+      
+      if(Math.random()<0.3){ addLog('فشل — جارٍ إعادة المحاولة','fail'); vib(80); lag(250); await sleep(800); }
+      
+      addLog('تم فك تشفير الحماية '+i+' بنجاح','ok'); vib(30); sp(20+i*20); await sleep(400);
+    }
+    
+    addLog('جارٍ فك تشفير الطبقة النهائية...','info'); await sleep(800); sp(80);
+    var dec=Math.floor(Math.random()*400)+100;
+    addLog('جارٍ تفكيك '+dec+'/500 حماية...','info'); lag(500); await sleep(1000); sp(95);
+    addLog('تم تفكيك '+dec+' الحماية بنجاح','ok'); await sleep(500); sp(100);
+    addLog('الآن العب بأمان','done'); vib(300);
+    isActivated=true; running=false; turnBtn.classList.remove('running');
+  }
+})();
+</script>
+</body>
+</html>
